@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { useSessionStorage } from "foxact/use-session-storage";
 import useSWR from "swr";
@@ -24,13 +24,16 @@ export default function MessageBoard() {
   const [token, setToken] = useSessionStorage<string>("token", "", {
     raw: true,
   });
-  const onCommentAdded = () => {};
+  const { comments, isLoading, error, refetch } = useCommentsSwr(
+    window.location.href
+  );
+
   return (
     <div className="container my-4 mx-auto p-4 bg-gray-100 border rounded-lg shadow-md">
       <h1 className="text-2xl font-bold mb-4">留言板</h1>
-      <ShowComments />
+      <ShowComments comments={comments} isLoading={isLoading} error={error} />
       {token ? (
-        <AddNewComment onCommentAdded={onCommentAdded} />
+        <AddNewComment onCommentAdded={refetch} />
       ) : (
         <>
           <RegistrationForm />
@@ -153,67 +156,35 @@ function useCommentsSwr(url: string) {
     return (await response.json()).comments as CommentProps[];
   }, []);
 
-  const { data: comments, isLoading, error } = useSWR(url, fetcher);
-  return { comments, isLoading, error };
-}
-function useComments() {
-  const [comments, setComments] = useState<CommentProps[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    data: comments,
+    isLoading,
+    isValidating,
+    error,
+    mutate,
+  } = useSWR(url, fetcher);
 
-  useEffect(() => {
-    let ignore = false;
-
-    async function loadComments() {
-      setLoading(true);
-
-      try {
-        const response = await fetch(
-          `${
-            import.meta.env.VITE_API_URL
-          }/comments/by-url?url=${encodeURIComponent(window.location.href)}`
-        );
-
-        if (!response.ok) {
-          toast("獲取留言失敗");
-          return;
-        }
-
-        const data = (await response.json()).comments;
-
-        if (!ignore) {
-          setComments(data);
-        }
-      } catch {
-        setError("無法載入留言");
-      } finally {
-        if (!ignore) {
-          setLoading(false);
-        }
-      }
-    }
-
-    if (!comments) {
-      loadComments();
-    }
-
-    return () => {
-      ignore = true;
-    };
-  }, [comments]);
-
-  return { comments, loading, error };
+  return {
+    comments,
+    isLoading: isLoading || isValidating,
+    error,
+    refetch: () => mutate(),
+  };
 }
 
-function ShowComments() {
-  const { comments, isLoading, error } = useCommentsSwr(window.location.href);
+interface ShowCommentsProps {
+  comments: CommentProps[] | undefined;
+  isLoading: boolean;
+  error: unknown;
+}
 
+function ShowComments({ comments, isLoading, error }: ShowCommentsProps) {
   return (
     <section className="mb-4">
       <div>
         <h2 className="text-xl font-bold mb-2">留言列表</h2>
         {isLoading && <p>載入中...</p>}
-        {error && <p className="text-red-500">{error}</p>}
+        {error ? <p className="text-red-500">{`${error}`}</p> : undefined}
         {comments?.map((comment) => (
           <li key={comment.id}>{comment.content}</li>
         ))}
@@ -223,7 +194,7 @@ function ShowComments() {
 }
 
 interface AddNewCommentProps {
-  onCommentAdded: (newComment: Comment) => void;
+  onCommentAdded: () => void;
 }
 
 function AddNewComment({ onCommentAdded }: AddNewCommentProps) {
@@ -254,8 +225,7 @@ function AddNewComment({ onCommentAdded }: AddNewCommentProps) {
         throw new Error("Failed to submit comment");
       }
 
-      const data = await response.json();
-      onCommentAdded(data.comment);
+      onCommentAdded();
       toast("成功提交留言");
     } catch {
       setError("無法提交留言");
