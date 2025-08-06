@@ -227,6 +227,7 @@ function AddNewComment({ onCommentAdded }: AddNewCommentProps) {
 
       onCommentAdded();
       toast("成功提交留言");
+      setContent("");
     } catch {
       setError("無法提交留言");
     } finally {
